@@ -14,6 +14,7 @@ apt-get install -y --no-install-recommends \
   ca-certificates \
   curl \
   unzip \
+  file \
   dpkg-dev \
   fakeroot \
   mono-utils \
@@ -104,7 +105,7 @@ fi
 INSTALLED_ICON=0
 for png in "$ICON_TMP"/*.png; do
   [ -f "$png" ] || continue
-  dim=$(file -b "$png" | grep -oE '[0-9]+ x [0-9]+' | head -n1 | tr -d ' ')
+  dim=$(file -b "$png" | grep -oE '[0-9]+ x [0-9]+' | head -n1 | tr -d ' ' || true)
   w="${dim%x*}"
   if [[ "$w" =~ ^(16|24|32|48|64|128|256)$ ]]; then
     install -D -m 0644 "$png" "$PKG_DIR/usr/share/icons/hicolor/${w}x${w}/apps/pascalabcnet.png"
@@ -155,8 +156,6 @@ cat > "$PKG_DIR/usr/share/mime/packages/pascalabcnet.xml" <<'EOF'
 </mime-info>
 EOF
 
-# Зависимости:
-# mono-libraries — в Ubuntu 26.04+; mono-complete — в Ubuntu 22.04/24.04, Zorin OS, Astra Linux 1.7/1.8, Debian 10-12
 INSTALLED_SIZE=$(du -sk "$PKG_DIR/usr" | awk '{print $1}')
 mkdir -p "$PKG_DIR/DEBIAN"
 
@@ -167,7 +166,7 @@ Section: devel
 Priority: optional
 Architecture: all
 Installed-Size: ${INSTALLED_SIZE}
-Maintainer: vex-ru <https://github.com/vex-ru/pascalabc-install>
+Maintainer: vex-ru <https://github.com/vex-ru/pascalabc.net-install>
 Homepage: https://pascalabc.net/install-linux-mono/
 Depends: mono-runtime, mono-libraries | mono-complete, libgdiplus, xdg-utils, shared-mime-info, desktop-file-utils
 Recommends: kchmviewer, fonts-dejavu-core
