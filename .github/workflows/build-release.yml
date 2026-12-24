@@ -111,11 +111,8 @@ jobs:
               apt-get install -y /dist/*.deb
               mono --version
               if command -v pabcnetc >/dev/null 2>&1; then
-                cat > /tmp/hello.pas <<PAS
-begin
-  writeln(\x27PascalABC_OK\x27);
-end.
-PAS
+                cd /tmp
+                printf "begin\n  writeln(\047PascalABC_OK\047);\nend.\n" > /tmp/hello.pas
                 pabcnetc /tmp/hello.pas
                 OUT=$(mono /tmp/hello.exe)
                 echo "Output: $OUT"
@@ -152,7 +149,7 @@ PAS
 
           ### Быстрая установка одной командой
           \`\`\`bash
-          curl -fsSL https://raw.githubusercontent.com/vex-ru/pascalabc-install/main/install.sh | bash
+          curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | bash
           \`\`\`
           EOF
           )
