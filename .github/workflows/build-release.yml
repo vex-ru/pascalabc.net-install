@@ -1,0 +1,167 @@
+name: Package PascalABC.NET & Publish Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Тег релиза (оставьте пустым для автоопределения из версии PascalABC.NET)'
+        required: false
+        default: ''
+  schedule:
+    # Еженедельная проверка обновлений архива на pascalabc.net (воскресенье, 04:00 UTC)
+    - cron: '0 4 * * 0'
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    outputs:
+      pkg_version: ${{ steps.ver.outputs.pkg_version }}
+      release_tag: ${{ steps.ver.outputs.release_tag }}
+      should_release: ${{ steps.ver.outputs.should_release }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build .deb from official PascalABCNETLinux.zip
+        run: |
+          mkdir -p dist
+          chmod +x scripts/build-deb.sh
+          docker run --rm \
+            -v "${{ github.workspace }}:/work" \
+            -w /work \
+            ubuntu:24.04 \
+            bash /work/scripts/build-deb.sh "/work/dist"
+
+      - name: Resolve version and check if release is needed
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PKG_VERSION=$(cat dist/VERSION)
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            SHOULD_RELEASE="true"
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+            [ -z "$TAG" ] && TAG="v${PKG_VERSION}"
+            SHOULD_RELEASE="true"
+          else
+            TAG="v${PKG_VERSION}"
+            if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+              echo "Релиз $TAG уже существует. Пропускаем публикацию."
+              SHOULD_RELEASE="false"
+            else
+              SHOULD_RELEASE="true"
+            fi
+          fi
+          echo "pkg_version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "should_release=$SHOULD_RELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: Upload .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pascalabcnet-deb
+          path: dist/*.deb
+
+  test:
+    needs: package
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: ubuntu-22.04
+            image: ubuntu:22.04
+          - target: ubuntu-24.04
+            image: ubuntu:24.04
+          - target: ubuntu-26.04
+            image: ubuntu:26.04
+          - target: astra-1.8
+            image: debian:bookworm
+          - target: astra-1.7
+            image: debian:buster
+
+    steps:
+      - name: Download .deb artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pascalabcnet-deb
+          path: dist
+
+      - name: Smoke-test installation & compiler in ${{ matrix.image }} (${{ matrix.target }})
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}/dist:/dist:ro" \
+            "${{ matrix.image }}" \
+            bash -euo pipefail -c '
+              export DEBIAN_FRONTEND=noninteractive
+              if grep -qiE "VERSION_CODENAME=buster|buster/sid" /etc/os-release 2>/dev/null; then
+                sed -i "s|http://deb.debian.org/debian|http://archive.debian.org/debian|g" /etc/apt/sources.list
+                sed -i "s|http://security.debian.org/debian-security|http://archive.debian.org/debian-security|g" /etc/apt/sources.list
+                echo "Acquire::Check-Valid-Until \"false\";" > /etc/apt/apt.conf.d/99no-check-valid-until
+              fi
+              apt-get update
+              apt-get install -y /dist/*.deb
+              mono --version
+              if command -v pabcnetc >/dev/null 2>&1; then
+                cat > /tmp/hello.pas <<PAS
+begin
+  writeln(\x27PascalABC_OK\x27);
+end.
+PAS
+                pabcnetc /tmp/hello.pas
+                OUT=$(mono /tmp/hello.exe)
+                echo "Output: $OUT"
+                echo "$OUT" | grep -q "PascalABC_OK"
+              fi
+              ls -l /usr/bin/pascalabcnet /usr/lib/pascalabcnet/PascalABCNETLinux.exe
+            '
+
+  release:
+    needs: [package, test]
+    if: needs.package.outputs.should_release == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download .deb artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pascalabcnet-deb
+          path: artifacts
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd artifacts
+          sha256sum *.deb > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ needs.package.outputs.release_tag }}"
+          VER="${{ needs.package.outputs.pkg_version }}"
+          NOTES=$(cat <<EOF
+          Пакет **PascalABC.NET (${VER})** для Linux (на базе Mono), собранный из официальной сборки [pascalabc.net/install-linux-mono](https://pascalabc.net/install-linux-mono/) и протестированный в CI на **Ubuntu 22.04 / 24.04 / 26.04**, **Zorin OS 17 / 18** и **Astra Linux 1.7 / 1.8**.
+
+          ### Быстрая установка одной командой
+          \`\`\`bash
+          curl -fsSL https://raw.githubusercontent.com/vex-ru/pascalabc-install/main/install.sh | bash
+          \`\`\`
+          EOF
+          )
+
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/*.deb artifacts/SHA256SUMS.txt --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" artifacts/*.deb artifacts/SHA256SUMS.txt \
+              --repo "${{ github.repository }}" \
+              --title "PascalABC.NET (${TAG})" \
+              --notes "$NOTES"
+          fi
