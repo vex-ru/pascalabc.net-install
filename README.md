@@ -10,7 +10,7 @@
 
 > ⚡️ **Установите PascalABC.NET одной командой в терминале Linux:**
 > ```bash
-> curl -fsSL https://raw.githubusercontent.com/vex-ru/pascalabc-install/main/install.sh | bash
+> curl -fsSL https://raw.githubusercontent.com/vex-ru/pascalabc.net-install/main/install.sh | bash
 > ```
 
 ---
