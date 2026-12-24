@@ -206,6 +206,6 @@ chmod 0755 "$PKG_DIR/DEBIAN/postinst" "$PKG_DIR/DEBIAN/postrm"
 
 DEB_NAME="pascalabcnet_${PKG_VERSION}_all.deb"
 echo "=== Сборка пакета $OUT_DIR/$DEB_NAME ==="
-fakeroot dpkg-deb --build "$PKG_DIR" "$OUT_DIR/$DEB_NAME"
+fakeroot dpkg-deb -Zxz --build "$PKG_DIR" "$OUT_DIR/$DEB_NAME"
 echo "$PKG_VERSION" > "$OUT_DIR/VERSION"
 ls -lh "$OUT_DIR/$DEB_NAME"
