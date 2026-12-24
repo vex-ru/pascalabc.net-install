@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_SLUG="vex-ru/pascalabc-install"
+REPO_SLUG="vex-ru/pascalabc.net-install"
 DIRECT_URL="https://pascalabc.net/downloads/PascalABCNETLinux.zip"
+
+_CLEANUP_DIR=""
+cleanup() {
+  if [ -n "${_CLEANUP_DIR:-}" ] && [ -d "$_CLEANUP_DIR" ]; then
+    rm -rf "$_CLEANUP_DIR"
+  fi
+}
+trap cleanup EXIT
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -65,9 +73,9 @@ install_direct() {
       curl unzip ca-certificates mono-runtime mono-complete libgdiplus xdg-utils shared-mime-info desktop-file-utils
   fi
 
-  local tmp_dir exe_path src_root
-  tmp_dir=$(mktemp -d /tmp/pabc-direct.XXXXXX)
-  trap 'rm -rf "$tmp_dir"' EXIT
+  _CLEANUP_DIR=$(mktemp -d /tmp/pabc-direct.XXXXXX)
+  local tmp_dir="$_CLEANUP_DIR"
+  local exe_path src_root
 
   curl -fL --progress-bar "$DIRECT_URL" -o "$tmp_dir/PascalABCNETLinux.zip"
   unzip -q "$tmp_dir/PascalABCNETLinux.zip" -d "$tmp_dir/unzip"
@@ -158,10 +166,9 @@ install_from_release() {
     return
   fi
 
-  local tmp_dir deb_file
-  tmp_dir=$(mktemp -d /tmp/pabc-install.XXXXXX)
-  trap 'rm -rf "$tmp_dir"' EXIT
-  deb_file="$tmp_dir/$(basename "$deb_url")"
+  _CLEANUP_DIR=$(mktemp -d /tmp/pabc-install.XXXXXX)
+  local tmp_dir="$_CLEANUP_DIR"
+  local deb_file="$tmp_dir/$(basename "$deb_url")"
 
   info "Скачивание $(basename "$deb_url")..."
   curl -fL --progress-bar "$deb_url" -o "$deb_file"
